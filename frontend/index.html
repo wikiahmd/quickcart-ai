@@ -3,117 +3,444 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mini RAG Assistant</title>
+  <title>QuickCart Assist · RAG demo</title>
+  <meta name="description" content="Ask questions about QuickCart's store policies. Answers come from the documents, with sources." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
+    :root {
+      --bg: #070a14; --panel: rgba(18, 23, 40, .62); --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.16);
+      --text: #e8ecf6; --muted: #8a93ab; --accent: #7c5cff; --accent2: #22d3ee;
+      --ok: #34d399; --warn: #fbbf24; --err: #f87171; --radius: 18px;
+    }
     * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #f4f5f7; color: #1d2330; margin: 0; padding: 24px; }
-    main { max-width: 760px; margin: 0 auto; }
-    h1 { margin: 0 0 4px; font-size: 26px; }
-    .sub { color: #5b6473; margin: 0 0 20px; }
-    .card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-    h2 { font-size: 17px; margin: 0 0 12px; }
-    textarea, input { width: 100%; padding: 10px 12px; border: 1px solid #ccd2dc; border-radius: 8px; font: inherit; }
-    textarea { min-height: 80px; resize: vertical; }
-    button { margin-top: 10px; background: #3b5bdb; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
-    button:disabled { background: #9aa8e6; cursor: wait; }
-    .answer { white-space: pre-wrap; line-height: 1.5; margin-top: 14px; }
-    .source { font-size: 13px; background: #f1f3f9; border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
-    .source b { color: #3b5bdb; }
-    .status { font-size: 13px; color: #5b6473; }
-    .error { color: #c92a2a; }
-    details summary { cursor: pointer; font-weight: 600; }
+    html, body { height: 100%; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+
+    /* animated background */
+    .aurora { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+    .aurora span { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; animation: drift 22s ease-in-out infinite alternate; }
+    .aurora span:nth-child(1) { width: 520px; height: 520px; background: #5b3df5; top: -160px; left: -120px; }
+    .aurora span:nth-child(2) { width: 460px; height: 460px; background: #0ea5e9; bottom: -180px; right: -100px; animation-duration: 26s; }
+    .aurora span:nth-child(3) { width: 340px; height: 340px; background: #db2777; top: 40%; left: 55%; opacity: .22; animation-duration: 30s; }
+    @keyframes drift { to { transform: translate(80px, 60px) scale(1.15); } }
+    .grid-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .5;
+      background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 48px 48px; -webkit-mask-image: radial-gradient(ellipse at center, #000 20%, transparent 75%); mask-image: radial-gradient(ellipse at center, #000 20%, transparent 75%); }
+
+    /* layout */
+    .app { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 28px 20px 32px; display: grid; grid-template-columns: 320px 1fr; gap: 20px; }
+    header.top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo, .avatar { display: grid; place-items: center; background: conic-gradient(from 200deg, var(--accent), var(--accent2), #f472b6, var(--accent)); }
+    .logo { width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 8px 30px rgba(124,92,255,.45); }
+    .logo svg { width: 22px; height: 22px; }
+    .brand h1 { font-family: "Space Grotesk", sans-serif; font-size: 22px; margin: 0; letter-spacing: -.02em; }
+    .brand p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); backdrop-filter: blur(14px); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .pill.ok .dot { background: var(--ok); animation: pulse 2s infinite; }
+    .pill.ok { color: var(--text); }
+    .pill.err .dot { background: var(--err); }
+    .pill.err { color: #fecaca; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.6); } 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); }
+
+    /* sidebar */
+    aside { display: flex; flex-direction: column; gap: 16px; }
+    aside .panel { padding: 18px; }
+    .label { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { padding: 12px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+    .stat b { display: block; font-family: "Space Grotesk", sans-serif; font-size: 26px; }
+    .stat span { font-size: 12px; color: var(--muted); }
+    .docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+    .docs li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid transparent; font-size: 13px; }
+    .docs li:hover { border-color: var(--line-strong); }
+    .docs .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .docs .n { color: var(--muted); font-size: 12px; }
+    .docs li.empty { color: var(--muted); background: none; }
+    .icon-btn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px; border-radius: 6px; display: grid; place-items: center; }
+    .icon-btn:hover { color: var(--text); background: rgba(255,255,255,.06); }
+    .icon-btn.del:hover { color: var(--err); background: rgba(248,113,113,.1); }
+    .drop { display: block; border: 1.5px dashed var(--line-strong); border-radius: 12px; padding: 16px; text-align: center; font-size: 13px; color: var(--muted); cursor: pointer; transition: .2s; line-height: 1.6; }
+    .drop:hover, .drop.over { border-color: var(--accent2); color: var(--text); background: rgba(34,211,238,.06); }
+    .drop strong { color: var(--accent2); }
+    input, textarea { width: 100%; font: inherit; color: var(--text); background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; outline: none; transition: border-color .2s, box-shadow .2s; }
+    input::placeholder, textarea::placeholder { color: #626b82; }
+    input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124,92,255,.25); }
+    details summary { cursor: pointer; font-size: 13px; color: var(--muted); list-style: none; margin-top: 12px; }
+    details summary::-webkit-details-marker { display: none; }
+    details summary::before { content: "+ "; }
+    details[open] summary::before { content: "– "; }
+    .btn { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; color: #fff; background: linear-gradient(135deg, var(--accent), #5b8cff); transition: transform .15s, box-shadow .2s, opacity .2s; }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(124,92,255,.4); }
+    .btn:disabled { opacity: .5; cursor: wait; transform: none; box-shadow: none; }
+    .note { font-size: 12px; margin: 10px 0 0; color: var(--muted); min-height: 1em; }
+    .note.err { color: var(--err); } .note.ok { color: var(--ok); }
+
+    /* chat */
+    .chat { display: flex; flex-direction: column; height: calc(100vh - 150px); min-height: 520px; overflow: hidden; }
+    .thread { flex: 1; overflow-y: auto; padding: 24px; scroll-behavior: smooth; }
+    .hero { text-align: center; padding: 48px 10px 10px; }
+    .hero h2 { font-family: "Space Grotesk", sans-serif; font-size: clamp(28px, 4vw, 44px); line-height: 1.08; margin: 0 0 14px; letter-spacing: -.03em;
+      background: linear-gradient(120deg, #fff 30%, #a78bfa 62%, #22d3ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero p { color: var(--muted); max-width: 470px; margin: 0 auto 28px; line-height: 1.6; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 620px; margin: 0 auto; }
+    .chip { font: inherit; font-size: 13px; color: var(--text); background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer; transition: .2s; }
+    .chip:hover { border-color: var(--accent); background: rgba(124,92,255,.14); transform: translateY(-1px); }
+    .msg { display: flex; gap: 12px; margin-bottom: 22px; animation: rise .35s ease both; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+    .msg.user { justify-content: flex-end; }
+    .bubble { max-width: 82%; line-height: 1.6; font-size: 15px; min-width: 0; }
+    .user .bubble { background: linear-gradient(135deg, var(--accent), #5b8cff); padding: 12px 16px; border-radius: 16px 16px 4px 16px; white-space: pre-wrap; box-shadow: 0 8px 24px rgba(124,92,255,.25); }
+    .avatar { flex: none; width: 32px; height: 32px; border-radius: 10px; }
+    .avatar svg { width: 16px; height: 16px; }
+    .bot .bubble { background: rgba(255,255,255,.04); border: 1px solid var(--line); padding: 14px 16px; border-radius: 4px 16px 16px 16px; }
+    .bot .text { white-space: pre-wrap; }
+    .bot .text.err { color: var(--err); }
+    .meta { display: flex; gap: 6px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
+    .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; }
+    .mini { font: inherit; font-size: 12px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+    .mini:hover { color: var(--text); border-color: var(--line-strong); }
+    .sources { margin-top: 12px; display: grid; gap: 8px; }
+    .sources[hidden] { display: none; }
+    .src { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(0,0,0,.18); font-size: 13px; }
+    .src-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .src-head b { color: #c4b5fd; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar { width: 70px; height: 5px; border-radius: 5px; background: rgba(255,255,255,.08); overflow: hidden; flex: none; }
+    .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+    .score { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+    .src p { margin: 0; color: #b6bdd0; line-height: 1.5; }
+    .typing { display: inline-flex; gap: 5px; padding: 6px 0; }
+    .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+    .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+    @keyframes blink { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+    .composer { border-top: 1px solid var(--line); padding: 14px 14px 8px; display: flex; gap: 10px; align-items: flex-end; }
+    .composer textarea { resize: none; min-height: 48px; max-height: 160px; border-radius: 14px; padding: 13px 14px; }
+    .composer .btn { height: 48px; width: 48px; padding: 0; display: grid; place-items: center; border-radius: 14px; flex: none; }
+    .composer-foot { display: flex; justify-content: space-between; align-items: center; padding: 0 16px 12px; font-size: 12px; color: var(--muted); gap: 10px; flex-wrap: wrap; }
+    .composer-foot input[type=range] { width: 90px; padding: 0; accent-color: var(--accent); vertical-align: middle; border: 0; background: none; box-shadow: none; }
+    kbd { font-family: inherit; font-size: 11px; border: 1px solid var(--line-strong); border-radius: 5px; padding: 1px 5px; }
+    footer { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12px; }
+    footer a { color: var(--accent2); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; padding: 18px 14px 28px; }
+      aside { order: 2; }
+      .chat { height: 78vh; min-height: 480px; }
+      .hero { padding-top: 24px; }
+      .bubble { max-width: 92%; }
+      .kbd-hint { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   </style>
 </head>
 <body>
-<main>
-  <h1>Mini RAG Assistant</h1>
-  <p class="sub">Ask questions about the documents loaded in the backend.</p>
-  <p class="status" id="status">Checking backend...</p>
+  <div class="aurora"><span></span><span></span><span></span></div>
+  <div class="grid-bg"></div>
 
-  <section class="card">
-    <h2>Ask a question</h2>
-    <textarea id="question" placeholder="e.g. How long do refunds take for card payments?"></textarea>
-    <button id="askBtn">Ask</button>
-    <div id="answer" class="answer"></div>
-    <div id="sources"></div>
-  </section>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <div class="logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+        </div>
+        <div>
+          <h1>QuickCart Assist</h1>
+          <p>Answers from store policies, with sources</p>
+        </div>
+      </div>
+      <div class="pill" id="status"><span class="dot"></span><span id="statusText">Connecting to backend…</span></div>
+    </header>
 
-  <section class="card">
-    <details>
-      <summary>Add a document</summary>
-      <p class="status">Paste some text and give it a title. It will be added to the knowledge base.</p>
-      <input id="docTitle" placeholder="Title, e.g. warranty-policy" />
-      <textarea id="docText" placeholder="Paste the document text here (at least 20 characters)" style="margin-top:8px"></textarea>
-      <button id="addBtn">Add document</button>
-      <p id="addResult" class="status"></p>
-    </details>
-  </section>
-</main>
+    <aside>
+      <section class="panel">
+        <p class="label">Knowledge base</p>
+        <div class="stats">
+          <div class="stat"><b id="statDocs">–</b><span>documents</span></div>
+          <div class="stat"><b id="statChunks">–</b><span>chunks</span></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <p class="label">Documents
+          <button class="icon-btn" id="refreshBtn" type="button" title="Refresh" aria-label="Refresh">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+        </p>
+        <ul class="docs" id="docList"><li class="empty">Loading…</li></ul>
+      </section>
+
+      <section class="panel">
+        <p class="label">Add knowledge</p>
+        <label class="drop" id="drop">
+          <input type="file" id="fileInput" accept=".txt,.md,.pdf" hidden />
+          <strong>Upload a file</strong> or drag it here<br />
+          <span>.txt, .md or .pdf · max 2 MB</span>
+        </label>
+        <details>
+          <summary>Or paste text</summary>
+          <input id="docTitle" placeholder="Title, e.g. warranty-policy" style="margin-top:10px" />
+          <textarea id="docText" rows="4" placeholder="Paste the document text (at least 20 characters)" style="margin-top:8px; resize:vertical"></textarea>
+          <button class="btn" id="addBtn" type="button" style="margin-top:10px; width:100%">Add document</button>
+        </details>
+        <p class="note" id="addResult"></p>
+      </section>
+    </aside>
+
+    <section class="panel chat">
+      <div class="thread" id="thread">
+        <div class="hero" id="hero">
+          <h2>Ask anything about<br />QuickCart's policies</h2>
+          <p>The assistant finds the most relevant passages in the documents, then Gemini answers using only those. Every answer shows where it came from.</p>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>
+      <form class="composer" id="form">
+        <textarea id="question" rows="1" maxlength="500" placeholder="Ask a question…"></textarea>
+        <button class="btn" id="askBtn" type="submit" aria-label="Ask">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <div class="composer-foot">
+        <span class="kbd-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+        <label>Sources to use: <input type="range" id="topk" min="1" max="10" value="3" /> <b id="topkVal">3</b></label>
+      </div>
+    </section>
+
+    <footer>Built with FastAPI · Gemini · RAG &nbsp;·&nbsp; <a id="docsLink" href="#" target="_blank" rel="noopener">API docs</a></footer>
+  </div>
 
 <script>
   // STEP 1: after deploying your backend on Railway, paste its URL here (no slash at the end).
   const API_URL = "http://127.0.0.1:8000";
 
+  // Example questions shown as clickable chips. Change these if you change the documents.
+  const SUGGESTIONS = [
+    "How long does a card refund take?",
+    "Is cash on delivery available for a Rs. 60,000 order?",
+    "Do you offer same-day delivery in Lahore?",
+    "Can I return cosmetics?",
+    "What if my item arrives damaged?"
+  ];
+
   const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const BOT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>';
+  const DOC_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8a93ab" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>';
+  const X_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  $("docsLink").href = `${API_URL}/docs`;
+
+  // One helper for every call: returns JSON, or throws an Error with FastAPI's message.
+  async function api(path, options = {}) {
+    const res = await fetch(API_URL + path, options);
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) {
+      let msg = res.statusText || `HTTP ${res.status}`;
+      if (data && data.detail) msg = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  function setStatus(state, text) {
+    $("status").className = "pill " + state;
+    $("statusText").textContent = text;
+  }
+
+  function note(text, cls = "") {
+    $("addResult").textContent = text;
+    $("addResult").className = "note " + cls;
+  }
 
   async function checkHealth() {
     try {
-      const res = await fetch(`${API_URL}/health`);
-      const data = await res.json();
-      $("status").textContent = `Backend connected: ${data.documents} document(s), ${data.chunks} chunks loaded.`;
+      const d = await api("/health");
+      $("statDocs").textContent = d.documents;
+      $("statChunks").textContent = d.chunks;
+      if (!d.api_key_set) setStatus("err", "Backend up, but no Gemini key set");
+      else setStatus("ok", "Backend connected");
     } catch (err) {
-      $("status").innerHTML = `<span class="error">Cannot reach the backend at ${API_URL}. Is it running?</span>`;
+      setStatus("err", `Cannot reach the backend at ${API_URL}`);
     }
   }
 
+  async function loadDocs() {
+    const list = $("docList");
+    try {
+      const docs = await api("/documents");
+      list.innerHTML = docs.length
+        ? docs.map((d) => `<li>${DOC_ICON}<span class="name" title="${esc(d.title)}">${esc(d.title)}</span><span class="n">${d.chunks}</span><button class="icon-btn del" type="button" data-del="${esc(d.title)}" title="Remove" aria-label="Remove ${esc(d.title)}">${X_ICON}</button></li>`).join("")
+        : '<li class="empty">No documents yet. Add one below.</li>';
+    } catch (err) {
+      list.innerHTML = '<li class="empty">Couldn\'t load documents.</li>';
+    }
+  }
+
+  function refresh() { checkHealth(); loadDocs(); }
+
+  // ---------- chat ----------
+  function addMsg(html, who) {
+    const el = document.createElement("div");
+    el.className = `msg ${who}`;
+    el.innerHTML = html;
+    $("thread").appendChild(el);
+    $("thread").scrollTop = $("thread").scrollHeight;
+    return el;
+  }
+
+  function autosize() {
+    const q = $("question");
+    q.style.height = "auto";
+    q.style.height = Math.min(q.scrollHeight, 160) + "px";
+  }
+
+  let busy = false;
   async function ask() {
     const question = $("question").value.trim();
-    if (question.length < 3) { $("answer").textContent = "Please type a longer question."; return; }
+    if (busy) return;
+    if (question.length < 3) { $("question").focus(); return; }
+    busy = true;
     $("askBtn").disabled = true;
-    $("answer").textContent = "Thinking...";
-    $("sources").innerHTML = "";
+    const hero = $("hero");
+    if (hero) hero.remove();
+
+    addMsg(`<div class="bubble">${esc(question)}</div>`, "user");
+    $("question").value = "";
+    autosize();
+    const bot = addMsg(`<div class="avatar">${BOT_ICON}</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>`, "bot");
+    const bubble = bot.querySelector(".bubble");
+    const started = performance.now();
+
     try {
-      const res = await fetch(`${API_URL}/ask`, {
+      const d = await api("/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question, top_k: 3 })
+        body: JSON.stringify({ question: question, top_k: Number($("topk").value) })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : res.statusText);
-      $("answer").textContent = data.answer;
-      $("sources").innerHTML = data.sources.map(s =>
-        `<div class="source"><b>${s.title}</b> (score ${s.score})<br>${s.text.slice(0, 220)}...</div>`
-      ).join("");
+      const secs = ((performance.now() - started) / 1000).toFixed(1);
+      const sources = d.sources.map((s, i) => {
+        const pct = Math.max(4, Math.min(100, s.score * 100));
+        const clean = s.text.replace(/^#+\s*/gm, "").trim();   // hide markdown "##" marks
+        const snippet = clean.length > 260 ? clean.slice(0, 260) + "…" : clean;
+        return `<div class="src"><div class="src-head"><b>${i + 1}. ${esc(s.title)}</b><span class="bar"><i style="width:${pct}%"></i></span><span class="score">${Number(s.score).toFixed(2)}</span></div><p>${esc(snippet)}</p></div>`;
+      }).join("");
+
+      bubble.innerHTML = `
+        <div class="text">${esc(d.answer)}</div>
+        <div class="meta">
+          <span class="tag">${secs}s</span>
+          <span class="tag">${d.sources.length} source${d.sources.length === 1 ? "" : "s"}</span>
+          <button class="mini" type="button" data-copy>Copy</button>
+          ${d.sources.length ? '<button class="mini" type="button" data-toggle>Hide sources</button>' : ""}
+        </div>
+        <div class="sources">${sources}</div>`;
+
+      bubble.querySelector("[data-copy]").onclick = (e) => {
+        if (navigator.clipboard) navigator.clipboard.writeText(d.answer);
+        e.target.textContent = "Copied";
+        setTimeout(() => (e.target.textContent = "Copy"), 1500);
+      };
+      const toggle = bubble.querySelector("[data-toggle]");
+      if (toggle) toggle.onclick = () => {
+        const box = bubble.querySelector(".sources");
+        box.hidden = !box.hidden;
+        toggle.textContent = box.hidden ? "Show sources" : "Hide sources";
+      };
     } catch (err) {
-      $("answer").innerHTML = `<span class="error">Error: ${err.message}</span>`;
+      bubble.innerHTML = `<div class="text err">Error: ${esc(err.message)}</div>`;
     } finally {
+      busy = false;
       $("askBtn").disabled = false;
+      $("question").focus();
+      $("thread").scrollTop = $("thread").scrollHeight;
     }
   }
 
+  // ---------- adding documents ----------
   async function addDocument() {
+    const title = $("docTitle").value.trim();
+    const text = $("docText").value.trim();
+    if (!title || text.length < 20) { note("Give it a title and at least 20 characters of text.", "err"); return; }
     $("addBtn").disabled = true;
-    $("addResult").textContent = "Adding...";
+    note("Adding…");
     try {
-      const res = await fetch(`${API_URL}/documents`, {
+      const d = await api("/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: $("docTitle").value.trim(), text: $("docText").value.trim() })
+        body: JSON.stringify({ title, text })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : res.statusText);
-      $("addResult").textContent = `Added "${data.title}" (${data.chunks_added} chunks). Total chunks: ${data.total_chunks}.`;
-      checkHealth();
+      note(`Added "${d.title}" (${d.chunks_added} chunks).`, "ok");
+      $("docTitle").value = "";
+      $("docText").value = "";
+      refresh();
     } catch (err) {
-      $("addResult").innerHTML = `<span class="error">Error: ${err.message}</span>`;
+      note(err.message, "err");
     } finally {
       $("addBtn").disabled = false;
     }
   }
 
-  $("askBtn").addEventListener("click", ask);
+  async function uploadFile(file) {
+    if (!file) return;
+    note(`Uploading ${file.name}…`);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const d = await api("/upload", { method: "POST", body: form });
+      note(`Added "${d.title}" (${d.chunks_added} chunks).`, "ok");
+      refresh();
+    } catch (err) {
+      note(err.message, "err");
+    } finally {
+      $("fileInput").value = "";
+    }
+  }
+
+  // ---------- wiring ----------
+  $("chips").innerHTML = SUGGESTIONS.map((q) => `<button class="chip" type="button">${esc(q)}</button>`).join("");
+  $("chips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (chip) { $("question").value = chip.textContent; ask(); }
+  });
+
+  $("form").addEventListener("submit", (e) => { e.preventDefault(); ask(); });
+  $("question").addEventListener("input", autosize);
+  $("question").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); }
+  });
+  $("topk").addEventListener("input", (e) => ($("topkVal").textContent = e.target.value));
+
   $("addBtn").addEventListener("click", addDocument);
-  checkHealth();
+  $("refreshBtn").addEventListener("click", refresh);
+  $("fileInput").addEventListener("change", (e) => uploadFile(e.target.files[0]));
+
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => uploadFile(e.dataTransfer.files[0]));
+
+  $("docList").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del]");
+    if (!btn) return;
+    const title = btn.dataset.del;
+    if (!confirm(`Remove "${title}" from the knowledge base?`)) return;
+    try {
+      await api(`/documents/${encodeURIComponent(title)}`, { method: "DELETE" });
+      note(`Removed "${title}".`, "ok");
+      refresh();
+    } catch (err) {
+      note(err.message, "err");
+    }
+  });
+
+  refresh();
 </script>
 </body>
 </html>
