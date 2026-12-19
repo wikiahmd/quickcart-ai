@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini RAG Assistant</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #f4f5f7; color: #1d2330; margin: 0; padding: 24px; }
+    main { max-width: 760px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 26px; }
+    .sub { color: #5b6473; margin: 0 0 20px; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h2 { font-size: 17px; margin: 0 0 12px; }
+    textarea, input { width: 100%; padding: 10px 12px; border: 1px solid #ccd2dc; border-radius: 8px; font: inherit; }
+    textarea { min-height: 80px; resize: vertical; }
+    button { margin-top: 10px; background: #3b5bdb; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
+    button:disabled { background: #9aa8e6; cursor: wait; }
+    .answer { white-space: pre-wrap; line-height: 1.5; margin-top: 14px; }
+    .source { font-size: 13px; background: #f1f3f9; border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+    .source b { color: #3b5bdb; }
+    .status { font-size: 13px; color: #5b6473; }
+    .error { color: #c92a2a; }
+    details summary { cursor: pointer; font-weight: 600; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Mini RAG Assistant</h1>
+  <p class="sub">Ask questions about the documents loaded in the backend.</p>
+  <p class="status" id="status">Checking backend...</p>
+
+  <section class="card">
+    <h2>Ask a question</h2>
+    <textarea id="question" placeholder="e.g. How long do refunds take for card payments?"></textarea>
+    <button id="askBtn">Ask</button>
+    <div id="answer" class="answer"></div>
+    <div id="sources"></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Add a document</summary>
+      <p class="status">Paste some text and give it a title. It will be added to the knowledge base.</p>
+      <input id="docTitle" placeholder="Title, e.g. warranty-policy" />
+      <textarea id="docText" placeholder="Paste the document text here (at least 20 characters)" style="margin-top:8px"></textarea>
+      <button id="addBtn">Add document</button>
+      <p id="addResult" class="status"></p>
+    </details>
+  </section>
+</main>
+
+<script>
+  // STEP 1: after deploying your backend on Railway, paste its URL here (no slash at the end).
+  const API_URL = "http://127.0.0.1:8000";
+
+  const $ = (id) => document.getElementById(id);
+
+  async function checkHealth() {
+    try {
+      const res = await fetch(`${API_URL}/health`);
+      const data = await res.json();
+      $("status").textContent = `Backend connected: ${data.documents} document(s), ${data.chunks} chunks loaded.`;
+    } catch (err) {
+      $("status").innerHTML = `<span class="error">Cannot reach the backend at ${API_URL}. Is it running?</span>`;
+    }
+  }
+
+  async function ask() {
+    const question = $("question").value.trim();
+    if (question.length < 3) { $("answer").textContent = "Please type a longer question."; return; }
+    $("askBtn").disabled = true;
+    $("answer").textContent = "Thinking...";
+    $("sources").innerHTML = "";
+    try {
+      const res = await fetch(`${API_URL}/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: question, top_k: 3 })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : res.statusText);
+      $("answer").textContent = data.answer;
+      $("sources").innerHTML = data.sources.map(s =>
+        `<div class="source"><b>${s.title}</b> (score ${s.score})<br>${s.text.slice(0, 220)}...</div>`
+      ).join("");
+    } catch (err) {
+      $("answer").innerHTML = `<span class="error">Error: ${err.message}</span>`;
+    } finally {
+      $("askBtn").disabled = false;
+    }
+  }
+
+  async function addDocument() {
+    $("addBtn").disabled = true;
+    $("addResult").textContent = "Adding...";
+    try {
+      const res = await fetch(`${API_URL}/documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: $("docTitle").value.trim(), text: $("docText").value.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : res.statusText);
+      $("addResult").textContent = `Added "${data.title}" (${data.chunks_added} chunks). Total chunks: ${data.total_chunks}.`;
+      checkHealth();
+    } catch (err) {
+      $("addResult").innerHTML = `<span class="error">Error: ${err.message}</span>`;
+    } finally {
+      $("addBtn").disabled = false;
+    }
+  }
+
+  $("askBtn").addEventListener("click", ask);
+  $("addBtn").addEventListener("click", addDocument);
+  checkHealth();
+</script>
+</body>
+</html>
