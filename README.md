@@ -5,7 +5,7 @@
 It is built with **RAG (retrieval-augmented generation)**. A FastAPI backend finds the most relevant parts of the documents, and Google Gemini writes the answer from those parts alone. If the answer isn't in the documents, the assistant says so instead of guessing.
 
 🔗 **Live demo:** _(paste your Vercel/Netlify link)_
-📘 **Live API docs:** _(paste your Railway link)_/docs
+📘 **Live API docs:** [https://quickcart-ai-production-680afc5c.up.railway.app/docs](https://quickcart-ai-production-680afc5c.up.railway.app/docs)
 
 ![QuickCart Assist screenshot](docs/screenshot.png)
 <!-- Add a screenshot at docs/screenshot.png, or delete the line above -->
